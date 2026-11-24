@@ -1,7 +1,7 @@
 #include "kasa.hpp"
 #include "main.hpp"
 
-void handler_kasa(){}
+void handler_kasa(int){}
 
 void obsluz_rezerwacje(const KasaKomunikat &req, KasaKomunikat &resp) {
     resp.operacja = req.operacja;
@@ -56,10 +56,6 @@ void obsluz_rezerwacje(const KasaKomunikat &req, KasaKomunikat &resp) {
 
        }
     podnies_semafor(SEM_SALA);
-}
-
-void handler_kasa(int) {
-    // Pusty handler przerywa blokujące msgrcv() po otrzymaniu SIGTERM
 }
 
 int main() {

@@ -54,9 +54,9 @@ inline int sem_id = -1;
 inline int shm_id = -1;
 inline Sala *sala = nullptr;
 
-void inicjalizuj_ipc();
-void definiuj_sale();
-void handler_dyrektora (int sig);
+void inicjalizuj_ipc(); // W dyrektor.cpp
+void definiuj_sale(); // W dyrektor.cpp
+void handler_dyrektora (int sig); // W dyrektor.cpp
 void sprzataj_zasoby();
 
 inline bool podlacz_zasoby(){

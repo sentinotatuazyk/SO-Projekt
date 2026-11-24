@@ -3,6 +3,5 @@
 
 constexpr int MAX_REZERWACJI = MAX_POJEMNOSC * 2;
 
-void handler_kasa();
+void handler_kasa(int);
 void obsluz_rezerwacje(const KasaKomunikat &req, KasaKomunikat &resp);
-void obsluz_zakup(const KasaKomunikat& req, KasaKomunikat& resp);
