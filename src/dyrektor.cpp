@@ -1,136 +1,147 @@
-#include "main.hpp"
+#include "common/ipc.hpp"
+#include "common/logger.hpp"
+#include <iostream>
+#include <vector>
 #include <cstdlib>
-#include <sys/ipc.h>
-#include <sys/msg.h>
-#include <sys/sem.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
 
-#ifdef __linux__
-    union semun {
-        int val;
-        struct semid_ds* buf;
-        unsigned shor* array;
-    }
-#endif
+static volatile sig_atomic_t g_sig1 = 0;
+static volatile sig_atomic_t g_sig2 = 0;
+static volatile sig_atomic_t g_sig3 = 0;
 
-void handler_dyrektora (int sig){
-	if (sala == nullptr) return;
-	if (sig == SIGUSR1) {
-		std::cout << "[DYREKTOR] Sygnal 1: Kasa przestaje sprzedawac bilety.\n";
-		sala->kasa_otwarta = 0;
-	}else if (sig == SIGUSR2) {
-		std::cout << "[DYREKTOR] Sygnal 2: Szatnia przestaje przyjmowac odziez.\n";
-		sala->szatnia_otwarta = 0;
-	}else if (sig == SIGUSR3) {
-		std::cout << "[DYREKTOR] Sygnal 3: EWAKUACJA! Wszyscy opuszczaja budynek.\n";
-		sala->ewakuacja = 1;
-	}
+void handler_sygnalow(int sig) {
+    if (sig == SIGUSR1) g_sig1 = 1;
+    else if (sig == SIGUSR2) g_sig2 = 1;
+    else if (sig == SIG_DYREKTOR_3 || sig == SIGINT || sig == SIGTERM) g_sig3 = 1;
 }
 
-void inicjalizuj_ipc() {
-    key_t klucz_shm = ftok(".", 'K');
-    key_t klucz_sem = ftok(".", 'S');
-    key_t klucz_msg = ftok(".", 'M');
-
-    if (klucz_shm == -1 || klucz_sem == -1 || klucz_msg == -1) {
-        perror("Blad ftok\n");
-        std::exit(EXIT_FAILURE);
+static pid_t uruchom_proces(const char* sciezka, const char* nazwa) {
+    pid_t pid = fork();
+    if (pid == -1) {
+        perror("Blad fork");
+        return -1;
     }
-    shm_id = shmget(klucz_shm, sizeof(Sala), IPC_CREAT | 0600);
-    if (shm_id == -1) {
-        perror("Blad shmget");
-        std::exit(EXIT_FAILURE);
+    if (pid == 0) {
+        execl(sciezka, nazwa, nullptr);
+        perror("Blad execl");
+        _exit(EXIT_FAILURE);
     }
-
-    sem_id = semget(klucz_sem, LICZBA_SEMAFOR, IPC_CREAT | 0600);
-    if (sem_id == -1) {
-        perror("Blad semget");
-        std::exit(EXIT_FAILURE);
-    }
-
-    semun arg{};
-    arg.val = 1;
-    if (semctl(sem_id, SEM_SALA, SETVAL, arg) == -1) {
-        perror("Blad semctl (SETVAL)\n");
-        std::exit(EXIT_FAILURE);
-    }
-
-    msg_kasa_id = msgget(klucz_msg, IPC_CREAT | 0600);
-    if (msg_kasa_id == -1) {
-        perror("Blad msgget");
-        std::exit(EXIT_FAILURE);
-    }
-    definiuj_sale();
+    return pid;
 }
 
-void definiuj_sale() {
-    if(shm_id == -1) {
-        perror("Blad SHM_ID");
-        std::exit(EXIT_FAILURE);
+int main(int argc, char* argv[]) {
+    // Walidacja argumentów wejściowych (wymaganie 4.1.b)
+    int parter = (argc > 1) ? std::atoi(argv[1]) : DOMYSLNY_PARTER;
+    int balkony = (argc > 2) ? std::atoi(argv[2]) : DOMYSLNY_BALKON;
+    int liczba_klientow = (argc > 3) ? std::atoi(argv[3]) : 30;
+
+    if (parter <= 0 || parter % 12 != 0 || balkony < 0 ||
+        (parter + balkony + DOMYSLNE_LOZE) > MAX_MIEJSC_LIMIT) {
+        std::cerr << "Blad danych: parter musi byc dodatni i podzielny przez 12, a suma miejsc <= "
+                  << MAX_MIEJSC_LIMIT << "\n";
+        return EXIT_FAILURE;
     }
-    sala = reinterpret_cast<Sala*>(shmat(shm_id,nullptr,0));
-    if (sala == reinterpret_cast<void*>(-1)) {
-        perror("Blad shmat");
-        sala = nullptr;
-        sprzataj_zasoby();
-        std::exit(EXIT_FAILURE);
-    }
-    sala->wolne_miejsca = MAX_POJEMNOSC;
-    sala->kasa_otwarta = true;
-    sala->szatnia_otwarta = true;
-    sala->ewakuacja = false;
-    for (int i = 0; i <MAX_POJEMNOSC; i++ ) {
-        sala->miejsca[i].wolne = true;
-        sala->miejsca[i].zarezerwowane = false;
-        sala->miejsca[i].sprzedane = false;
-        sala->miejsca[i].pid_klienta = 0;
-        sala->miejsca[i].czas_rezerwacji = 0;
-        if (i < PARTER_MIEJSCA) {
-            sala->miejsca[i].numer = i + 1;
-            sala->miejsca[i].nr_lozy = 0;
-            sala->miejsca[i].miejsce = Parter;
-        }
-        else if (i < BALKONY_MIEJSCA + PARTER_MIEJSCA) {
-            sala->miejsca[i].numer = i - PARTER_MIEJSCA + 1;
-            sala->miejsca[i].nr_lozy = 0;
-            sala->miejsca[i].miejsce = Balkon;
-        }
-        else {
-            sala->miejsca[i].numer = i - PARTER_MIEJSCA - BALKONY_MIEJSCA + 1;
-            sala->miejsca[i].nr_lozy = (i - PARTER_MIEJSCA - BALKONY_MIEJSCA)/4 + 1;
-            sala->miejsca[i].miejsce = Loza;
+
+    struct rlimit rl{};
+    if (getrlimit(RLIMIT_NPROC, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY) {
+        if (liczba_klientow <= 0 || static_cast<rlim_t>(liczba_klientow + 20) >= rl.rlim_cur) {
+            std::cerr << "Blad danych: niepoprawna liczba klientow wzgledem limitu procesow RLIMIT_NPROC ("
+                      << rl.rlim_cur << ")\n";
+            return EXIT_FAILURE;
         }
     }
-    std::cout<< "[Dyrektor] Sala przygotowana! pid = " << getpid() << "\n";
-}
 
-void sprzataj_zasoby() {
-	if (sala != nullptr) {
-		if (shmdt(sala) == -1) {
-			perror("Blad Shmdt");
-		}
-	}
+    // Czyszczenie starych plików logów przed startem symulacji
+    std::remove("symulacja.log");
+    std::remove("symulacja_events.jsonl");
 
-	if (shm_id != -1){
-		if (shmctl(shm_id, IPC_RMID, nullptr) == -1) {
-			perror("Blad shmctl (IPC_RMID)");
-		} else {
-			std::cout << "[SYSTEM] Pamiec dzielona usunieta.\n";
-		}
-	}
+    IpcHandles ipc{};
+    if (!stworz_ipc(ipc, parter, balkony, 100, 5)) {
+        return EXIT_FAILURE;
+    }
 
-	if (sem_id != -1) {
-	    if (semctl(sem_id, 0, IPC_RMID) == -1) {
-			perror("Blad semctl(IPC_RMID)");
-		} else {
-			std::cout << "[SYSTEM] Semafory usuniete!\n";
-		}
-	}
+    struct sigaction sa{};
+    sa.sa_handler = handler_sygnalow;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    if (sigaction(SIGUSR1, &sa, nullptr) == -1 ||
+        sigaction(SIGUSR2, &sa, nullptr) == -1 ||
+        sigaction(SIG_DYREKTOR_3, &sa, nullptr) == -1 ||
+        sigaction(SIGINT, &sa, nullptr) == -1 ||
+        sigaction(SIGTERM, &sa, nullptr) == -1) {
+        perror("Blad sigaction");
+        usun_ipc(ipc);
+        return EXIT_FAILURE;
+    }
 
-	if(msg_kasa_id != -1) {
-	    if (msgctl(msg_kasa_id, IPC_RMID, nullptr) == -1){
-			perror("Blad msgctl(IPC_RMID)");
-		} else {
-		    std::cout << "[SYSTEM] Kolejka komunikatow usunieta!\n";
-		}
-	}
+    loguj_zdarzenie(ipc, "DYREKTOR", "START", "Sala otwarta. PID dyrektora=" + std::to_string(getpid()));
+
+    // Uruchomienie procesów obsługi
+    std::vector<pid_t> obsluga;
+    const char* binaria[] = {"./kasa", "./rezerwacja", "./posrednik", "./kontrola", "./szatnia"};
+    const char* nazwy[]   = {"kasa", "rezerwacja", "posrednik", "kontrola", "szatnia"};
+    for (int i = 0; i < 5; ++i) {
+        pid_t p = uruchom_proces(binaria[i], nazwy[i]);
+        if (p == -1) {
+            g_sig3 = 1;
+            break;
+        }
+        obsluga.push_back(p);
+    }
+
+    // Harmonogram koncertu (możesz też wysyłać sygnały z zewnątrz przez kill -USR1 <PID>)
+    int kroki = 0;
+    while (!g_sig3 && kroki < 25) {
+        sleep(1);
+        if (g_sig1) {
+            g_sig1 = 0;
+            ipc.sala->kasa_otwarta = 0;
+            loguj_zdarzenie(ipc, "DYREKTOR", "SYGNAL_1", "Kasa przestaje sprzedawac bilety.");
+        }
+        if (g_sig2) {
+            g_sig2 = 0;
+            ipc.sala->szatnia_otwarta = 0;
+            loguj_zdarzenie(ipc, "DYREKTOR", "SYGNAL_2", "Szatnia przestaje przyjmowac odziez.");
+        }
+
+        // Generowanie klientów w pierwszych sekundach symulacji
+        if (kroki < liczba_klientow) {
+            uruchom_proces("./klient", "klient");
+        }
+
+        // Zmiana etapów koncertu
+        if (kroki == 5) {
+            ipc.sala->etap = ETAP_OSTATNIE_24H;
+            loguj_zdarzenie(ipc, "DYREKTOR", "ETAP_24H", "Mniej niz 24h do koncertu - zwroty tylko u posrednika.");
+        } else if (kroki == 10) {
+            ipc.sala->etap = ETAP_GONG_1;
+            loguj_zdarzenie(ipc, "DYREKTOR", "GONG_1", "Pierwszy gong! Publicznosc kieruje sie na sale.");
+        } else if (kroki == 15) {
+            ipc.sala->etap = ETAP_GONG_2;
+            loguj_zdarzenie(ipc, "DYREKTOR", "GONG_2", "Drugi gong! Zamykanie pierwszych drzwi.");
+        } else if (kroki == 18) {
+            ipc.sala->etap = ETAP_GONG_3;
+            loguj_zdarzenie(ipc, "DYREKTOR", "GONG_3", "Trzeci gong! Start koncertu, drzwi zamkniete.");
+        }
+        ++kroki;
+    }
+
+    if (g_sig3) {
+        ipc.sala->ewakuacja = 1;
+        loguj_zdarzenie(ipc, "DYREKTOR", "SYGNAL_3", "EWAKUACJA! Wszyscy opuszczaja budynek.");
+    } else {
+        ipc.sala->etap = ETAP_KONIEC;
+        loguj_zdarzenie(ipc, "DYREKTOR", "KONIEC", "Koncert zakonczony.");
+    }
+
+    // Zakończenie procesów obsługi i zebranie wszystkich procesów potomnych (zero zombie)
+    for (pid_t p : obsluga) {
+        kill(p, SIGTERM);
+    }
+    while (wait(nullptr) > 0 || errno == EINTR) {}
+
+    usun_ipc(ipc);
+    return EXIT_SUCCESS;
 }

@@ -8,9 +8,9 @@ project(SO-Projekt
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -pedantic")
 
-add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
-
+include_directories(src/common)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -20,4 +20,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Corrosion)
 
-add_subdirectory(src)
+add_library(common STATIC
+    src/common/ipc.cpp
+    src/common/logger.cpp
+)
+
+set(ROLES dyrektor kasa rezerwacja posrednik kontrola szatnia klient)
+foreach(ROLE ${ROLES})
+    add_executable(${ROLE} src/${ROLE}.cpp)
+    target_link_libraries(${ROLE} PRIVATE common)
+endforeach()
