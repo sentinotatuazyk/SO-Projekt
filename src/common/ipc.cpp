@@ -63,7 +63,7 @@ bool stworz_ipc(IpcHandles& ipc, int parter, int balkony, int pojemnosc_szatni, 
     ipc.sala->ewakuacja = 0;
     ipc.sala->etap = ETAP_PRZEDSPRZEDAZ;
 
-    // Inicjalizacja semaforów dla każdego fotela (drobnoziarniste blokowanie = 1)
+    // Inicjalizacja semaforów dla każdego fotela
     semun arg{};
     arg.val = 1;
     for (int i = 0; i < pojemnosc; ++i) {
@@ -87,7 +87,6 @@ bool stworz_ipc(IpcHandles& ipc, int parter, int balkony, int pojemnosc_szatni, 
         }
     }
 
-    // Semafory systemowe
     int sys_vals[LICZBA_SEM_SYS] = {1, 1, pojemnosc_szatni, pojemnosc};
     for (int s = 0; s < LICZBA_SEM_SYS; ++s) {
         arg.val = sys_vals[s];

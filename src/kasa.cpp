@@ -8,12 +8,13 @@
 #include <string>
 #include <sys/msg.h>
 
-constexpr double CENA_BAZOWA_BILETU = 100.0;
 static volatile sig_atomic_t g_koniec = 0;
 
 void handler_kasa(int) {
     g_koniec = 1;
 }
+
+
 
 void obsluz_rezerwacje(IpcHandles& ipc, const KasaKomunikat& req, KasaKomunikat& resp) {
     resp.mtype = req.pid_klienta;
@@ -39,7 +40,7 @@ void obsluz_rezerwacje(IpcHandles& ipc, const KasaKomunikat& req, KasaKomunikat&
 
             for (int i = 0; i < pojemnosc; ++i) {
                 // Wstępne filtrowanie po strefie (nie zmienia się w trakcie symulacji)
-                if (ipc.sala->miejsca[i].typ != req.preferencja) continue;
+                if (req.preferencja != BRAK && ipc.sala->miejsca[i].typ != req.preferencja) continue;
 
                 // Blokujemy TYLKO ten jeden konkretny fotel
                 if (!sem_opusc(ipc.sem_id, i)) break;
@@ -112,7 +113,7 @@ void obsluz_rezerwacje(IpcHandles& ipc, const KasaKomunikat& req, KasaKomunikat&
 
                 resp.idx_miejsca = idx; // Zwracamy klientowi info, który fotel zwrócono
                 resp.sukces = true;
-                resp.kwota = CENA_BAZOWA_BILETU * 0.90; // Zwrot pomniejszony o 10% prowizji
+                resp.kwota = CENA_BAZOWA_BILETU * 0.9; // Zwrot pomniejszony o 10% prowizji
             }
 
             sem_podnies(ipc.sem_id, idx);

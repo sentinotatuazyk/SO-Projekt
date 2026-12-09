@@ -32,7 +32,6 @@ static pid_t uruchom_proces(const char* sciezka, const char* nazwa) {
 }
 
 int main(int argc, char* argv[]) {
-    // Walidacja argumentów wejściowych (wymaganie 4.1.b)
     int parter = (argc > 1) ? std::atoi(argv[1]) : DOMYSLNY_PARTER;
     int balkony = (argc > 2) ? std::atoi(argv[2]) : DOMYSLNY_BALKON;
     int liczba_klientow = (argc > 3) ? std::atoi(argv[3]) : 30;
@@ -53,7 +52,6 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Czyszczenie starych plików logów przed startem symulacji
     std::remove("symulacja.log");
     std::remove("symulacja_events.jsonl");
 
@@ -78,7 +76,6 @@ int main(int argc, char* argv[]) {
 
     loguj_zdarzenie(ipc, "DYREKTOR", "START", "Sala otwarta. PID dyrektora=" + std::to_string(getpid()));
 
-    // Uruchomienie procesów obsługi
     std::vector<pid_t> obsluga;
     const char* binaria[] = {"./kasa", "./rezerwacja", "./posrednik", "./kontrola", "./szatnia"};
     const char* nazwy[]   = {"kasa", "rezerwacja", "posrednik", "kontrola", "szatnia"};
@@ -91,7 +88,6 @@ int main(int argc, char* argv[]) {
         obsluga.push_back(p);
     }
 
-    // Harmonogram koncertu (możesz też wysyłać sygnały z zewnątrz przez kill -USR1 <PID>)
     int kroki = 0;
     while (!g_sig3 && kroki < 25) {
         sleep(1);
@@ -106,12 +102,10 @@ int main(int argc, char* argv[]) {
             loguj_zdarzenie(ipc, "DYREKTOR", "SYGNAL_2", "Szatnia przestaje przyjmowac odziez.");
         }
 
-        // Generowanie klientów w pierwszych sekundach symulacji
         if (kroki < liczba_klientow) {
             uruchom_proces("./klient", "klient");
         }
 
-        // Zmiana etapów koncertu
         if (kroki == 5) {
             ipc.sala->etap = ETAP_OSTATNIE_24H;
             loguj_zdarzenie(ipc, "DYREKTOR", "ETAP_24H", "Mniej niz 24h do koncertu - zwroty tylko u posrednika.");
@@ -136,7 +130,6 @@ int main(int argc, char* argv[]) {
         loguj_zdarzenie(ipc, "DYREKTOR", "KONIEC", "Koncert zakonczony.");
     }
 
-    // Zakończenie procesów obsługi i zebranie wszystkich procesów potomnych (zero zombie)
     for (pid_t p : obsluga) {
         kill(p, SIGTERM);
     }

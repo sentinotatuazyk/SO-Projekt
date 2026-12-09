@@ -7,8 +7,9 @@
 #include <sys/msg.h>
 #include <csignal>
 #include <ctime>
+#include <unistd.h>
 
-// Przenośna definicja union semun (Linux nie definiuje jej w <sys/sem.h>, macOS tak)
+
 #if defined(__linux__)
 union semun {
     int val;
@@ -27,12 +28,15 @@ union semun {
     #error "Nieobslugiwany system operacyjny"
 #endif
 
-constexpr int DOMYSLNY_PARTER = 120;   // 12 rzędów x 10 miejsc
-constexpr int DOMYSLNY_BALKON = 50;
-constexpr int LICZBA_LOZ = 10;
-constexpr int MIEJSCA_W_LOZY = 4;
-constexpr int DOMYSLNE_LOZE = LICZBA_LOZ * MIEJSCA_W_LOZY; // 40
-constexpr int MAX_MIEJSC_LIMIT = 500;  // Górny limit walidacji danych wejściowych
+constexpr int DOMYSLNY_PARTER   = 120;   // 12 rzędów x 10 miejsc
+constexpr int DOMYSLNY_BALKON   = 50;
+constexpr int LICZBA_LOZ        = 10;
+constexpr int MIEJSCA_W_LOZY    = 4;
+constexpr int DOMYSLNE_LOZE     = LICZBA_LOZ * MIEJSCA_W_LOZY; // 40
+constexpr int MAX_MIEJSC_LIMIT  = 500;  // Górny limit walidacji danych wejściowych
+constexpr size_t ILOSC_KLIENTOW = 100;
+
+constexpr double CENA_BAZOWA_BILETU = 100.00;
 
 // Indeksy semaforów systemowych (na końcu zestawu, za semaforami poszczególnych foteli)
 enum SemIndexOffset {
@@ -52,7 +56,7 @@ enum EtapKoncertu {
     ETAP_KONIEC        = 5   // Koniec koncertu
 };
 
-enum TypMiejsca { MIEJSCE_PARTER = 0, MIEJSCE_BALKON = 1, MIEJSCE_LOZA = 2 };
+enum TypMiejsca { MIEJSCE_PARTER = 0, MIEJSCE_BALKON = 1, MIEJSCE_LOZA = 2 ,BRAK = 3}; //BRAK JEST DLA BRAKU PREFERENCJI PRZY ZAKUPIE OD POSREDNIKA
 enum StatusMiejsca { MIEJSCE_WOLNE = 0, MIEJSCE_ZAREZERWOWANE = 1, MIEJSCE_SPRZEDANE = 2 };
 
 struct Miejsce {
@@ -82,7 +86,6 @@ struct Sala {
     Miejsce miejsca[MAX_MIEJSC_LIMIT];
 };
 
-// Typy komunikatów w kolejkach System V
 constexpr long MSG_REQ_KASA      = 1;
 constexpr long MSG_REQ_POSREDNIK = 2;
 constexpr long MSG_REQ_KONTROLA  = 3;
