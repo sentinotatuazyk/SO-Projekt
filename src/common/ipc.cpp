@@ -22,7 +22,6 @@ bool stworz_ipc(IpcHandles& ipc, int parter, int balkony, int pojemnosc_szatni, 
     int pojemnosc = parter + balkony + DOMYSLNE_LOZE;
     int liczba_sem = pojemnosc + LICZBA_SEM_SYS;
 
-    // Minimalne prawa dostępu 0600 zgodnie z wytycznymi (pkt 4.1.d)
     ipc.shm_id = shmget(k_shm, sizeof(Sala), IPC_CREAT | IPC_EXCL | 0600);
     if (ipc.shm_id == -1) {
         perror("Blad shmget (IPC_CREAT)");

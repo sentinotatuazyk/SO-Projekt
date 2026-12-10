@@ -14,6 +14,14 @@ void handler_kasa(int) {
     g_koniec = 1;
 }
 
+static const std::string optostring(OperacjaKasy input) {
+    switch (input) {
+        case OP_REZERWACJA: return "REZERWACJA";
+        case OP_OPLATA:     return "OPLATA";
+        case OP_ZWROT:      return "ZWROT";
+        default:            return "Nieznane";
+    }
+}
 
 
 void obsluz_rezerwacje(IpcHandles& ipc, const KasaKomunikat& req, KasaKomunikat& resp) {
@@ -35,7 +43,7 @@ void obsluz_rezerwacje(IpcHandles& ipc, const KasaKomunikat& req, KasaKomunikat&
 
     switch (req.operacja) {
         case OP_REZERWACJA: {
-            // Po 3. gongu drzwi sali są zamknięte;kasa nie sprzedaje już biletów
+            // Po 3 gongu drzwi sali są zamknięte, kasa nie sprzedaje już biletów
             if (ipc.sala->etap >= ETAP_GONG_3) break;
 
             for (int i = 0; i < pojemnosc; ++i) {
@@ -155,7 +163,7 @@ int main(){
         obsluz_rezerwacje(ipc, req, resp);
 
         if (resp.sukces) {
-            loguj_zdarzenie(ipc, "KASA", "TRANSAKCJA", "Klient PID=" + std::to_string(req.pid_klienta) + " op=" + std::to_string(req.operacja) + " miejsce=" + std::to_string(req.idx_miejsca));
+            loguj_zdarzenie(ipc, "KASA", "TRANSAKCJA", "Klient PID=" + std::to_string(req.pid_klienta) + " op=" + optostring(req.operacja) + " miejsce=" + std::to_string(req.idx_miejsca));
         }
 
         if (msgsnd(ipc.msg_id, &resp, sizeof(KasaKomunikat) - sizeof(long),0) == -1) {
